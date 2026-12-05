@@ -252,20 +252,34 @@ local function makeEye(parent, color, position, anchor, scaleFactor)
 end
 
 --------------------------------------------------------------------
--- KEY SYSTEM / LOADER  (red loader window: shows the game, checks the key, loads the hub)
+-- KEY SYSTEM / LOADER  (pick a game, check the key, load that game's script)
 --------------------------------------------------------------------
 -- every key is either "Lifetime" or expires on a date (YYYY-MM-DD)
 local KEYS = {
 	{ key = "Vysxen", expires = "Lifetime" },   -- the real key
-	{ key = "Tester", expires = "2080 12-31" }, -- for testing
+	{ key = "Tester", expires = "2080-12-31" }, -- for testing
 }
-local GET_KEY_LINK = "https://your-key-link-here" -- put your real key link here
+local GET_KEY_LINK = "https://discord.gg/mbC598DtK" -- put your real key link here
 local KEY_FILE = "VysxenKey.txt"
-local GAME_NAME = "Football Fusion 3"
-local GAME_SHORT = "FF3"
-
+ 
+-- Games shown in the loader. Clicking one (after the key is accepted) runs its script.
+-- Delete a game's `url` line to load the built-in Vysxen hub for it instead.
+local GAMES = {
+	{
+		name = "Football Fusion 3",
+		short = "FF3",
+		url = "https://raw.githubusercontent.com/jjthedragon0602-wq/Vix-Hub-Beta/refs/heads/main/VixHub%20FF3%20(Beta)"
+	},
+	{
+		name = "Sniper Arena",
+		short = "SA",
+		url = "https://raw.githubusercontent.com/jjthedragon0602-wq/SNIPER-ARENA-CHEATS/refs/heads/main/SCRIPT",
+	},
+}
+ 
 local keyExpiry = "Lifetime" -- filled in once a key is accepted (shown in the hub footer)
-
+local launchedExternal = false -- true once a game's own script was started (the built-in hub then stays off)
+ 
 -- looks a key up; returns nil if it doesn't exist, otherwise { label = ..., expired = true/false }
 local function findKey(text)
 	text = text:match("^%s*(.-)%s*$") -- ignore spaces around the key
@@ -282,20 +296,23 @@ local function findKey(text)
 	end
 	return nil
 end
-
+ 
 local canFile = typeof(writefile) == "function" and typeof(readfile) == "function" and typeof(isfile) == "function"
 local keyVerified, keyClosed = false, false
-
+ 
 do
 	local RED   = Color3.fromRGB(226, 32, 42)
 	local DRED  = Color3.fromRGB(112, 12, 18)
 	local PANEL = Color3.fromRGB(16, 4, 6)
 	local GREEN = Color3.fromRGB(72, 220, 70)
 	local DIM   = Color3.fromRGB(170, 130, 132)
-
+ 
+	local ROW_H = 46
+	local rowsH = ROW_H * #GAMES
+ 
 	local oldKey = GUI_PARENT:FindFirstChild("VysxenKey") or player.PlayerGui:FindFirstChild("VysxenKey")
 	if oldKey then oldKey:Destroy() end
-
+ 
 	local keyGui = new("ScreenGui", {
 		Name = "VysxenKey",
 		ResetOnSpawn = false,
@@ -303,119 +320,204 @@ do
 		IgnoreGuiInset = true,
 		DisplayOrder = GUI_ORDER,
 	}, GUI_PARENT)
-
+ 
 	local keyScale = new("UIScale", { Scale = 0.92 }, keyGui)
-
-	-- animated backdrop: near-black with slow red glow orbs
+ 
+	-- FOOTBALL FIELD BACKGROUND: night-game turf, yard lines, end zones, stadium lights, drifting footballs
 	local backdrop = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(1.3, 1.3), -- oversized so the intro scale never shows edges
-		BackgroundColor3 = theme.text,
+		BackgroundColor3 = Color3.fromRGB(7, 28, 14),
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		ZIndex = 0,
 	}, keyGui)
-	local bgGrad = gradient(backdrop, Color3.fromRGB(3, 3, 8), Color3.fromRGB(58, 5, 18), 35)
-
-	-- premium red/black interface artwork: fine grid, diagonal laser cuts, corner brackets, and HUD marks
-	local designLayer = new("Frame", {
-		Name = "PremiumKeyArtwork", Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0,
-	}, backdrop)
-
-	-- faint technical grid across the backdrop
-	for x = 0, 100, 5 do
-		new("Frame", {
-			Position = UDim2.fromScale(x / 100, 0), Size = UDim2.new(0, 1, 1, 0),
-			BackgroundColor3 = Color3.fromRGB(160, 20, 34), BackgroundTransparency = 0.94,
-			BorderSizePixel = 0, ZIndex = 0,
-		}, designLayer)
-	end
-	for y = 0, 100, 5 do
-		new("Frame", {
-			Position = UDim2.fromScale(0, y / 100), Size = UDim2.new(1, 0, 0, 1),
-			BackgroundColor3 = Color3.fromRGB(160, 20, 34), BackgroundTransparency = 0.95,
-			BorderSizePixel = 0, ZIndex = 0,
-		}, designLayer)
-	end
-
-	-- diagonal red cuts along the edges, kept subtle so the key form stays readable
-	for i = 1, 9 do
-		local slash = new("Frame", {
+ 
+	-- draws a little football out of frames (brown ball, white end stripes, laces)
+	local function drawFootball(parent, position, width, rotation, transparency)
+		local height = math.floor(width * 0.58)
+		local ball = new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.new((i - 1) * 0.13, 0, 0.13, 0),
-			Size = UDim2.fromOffset(2, 190 + (i % 3) * 45),
-			Rotation = 38, BackgroundColor3 = (i % 2 == 0) and RED or Color3.fromRGB(110, 12, 26),
-			BackgroundTransparency = 0.82, BorderSizePixel = 0, ZIndex = 0,
-		}, designLayer)
-		if i > 5 then slash.Position = UDim2.new(0.55 + (i - 6) * 0.12, 0, 0.88, 0) end
+			Position = position,
+			Size = UDim2.fromOffset(width, height),
+			Rotation = rotation or 0,
+			BackgroundColor3 = Color3.fromRGB(116, 56, 28),
+			BackgroundTransparency = transparency or 0,
+			BorderSizePixel = 0,
+		}, parent)
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, ball)
+		local function bar(dx, w, h) -- white bar centered on the ball, dx pixels from the middle
+			new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0.5, dx, 0.5, 0),
+				Size = UDim2.fromOffset(w, h),
+				BackgroundColor3 = Color3.fromRGB(245, 245, 245),
+				BackgroundTransparency = math.min(1, (transparency or 0) + 0.05),
+				BorderSizePixel = 0,
+			}, ball)
+		end
+		local stripeW = math.max(1, math.floor(width * 0.045))
+		bar(-width * 0.30, stripeW, height * 0.62) -- end stripes
+		bar(width * 0.30, stripeW, height * 0.62)
+		bar(0, width * 0.30, math.max(1, height * 0.07)) -- laces spine
+		for _, dx in ipairs({ -0.09, -0.03, 0.03, 0.09 }) do -- lace cross bars
+			bar(width * dx, math.max(1, width * 0.022), height * 0.28)
+		end
+		return ball
 	end
-
-	-- four angular HUD corner marks
-	for _, cornerInfo in ipairs({
-		{0, 0, 1, 1}, {1, 0, -1, 1}, {0, 1, 1, -1}, {1, 1, -1, -1},
-	}) do
-		local cx, cy, sx, sy = cornerInfo[1], cornerInfo[2], cornerInfo[3], cornerInfo[4]
-		local bracket = new("Frame", {
-			AnchorPoint = Vector2.new(cx, cy), Position = UDim2.fromScale(cx == 0 and 0.055 or 0.945, cy == 0 and 0.08 or 0.92),
-			Size = UDim2.fromOffset(42, 42), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0,
-		}, designLayer)
-		new("Frame", {
-			Position = UDim2.fromOffset(sx < 0 and 42 or 0, sy < 0 and 42 or 0),
-			AnchorPoint = Vector2.new(sx < 0 and 1 or 0, sy < 0 and 1 or 0),
-			Size = UDim2.fromOffset(42, 2), BackgroundColor3 = RED, BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 0,
-		}, bracket)
-		new("Frame", {
-			Position = UDim2.fromOffset(sx < 0 and 42 or 0, sy < 0 and 42 or 0),
-			AnchorPoint = Vector2.new(sx < 0 and 1 or 0, sy < 0 and 1 or 0),
-			Size = UDim2.fromOffset(2, 42), BackgroundColor3 = RED, BackgroundTransparency = 0.25, BorderSizePixel = 0, ZIndex = 0,
-		}, bracket)
-	end
-
-	-- small glowing data points / crosshair marks
-	for i = 1, 34 do
-		local dotSize = (i % 5 == 0) and 4 or 2
-		local dot = new("Frame", {
-			Position = UDim2.fromScale(math.random(), math.random()), Size = UDim2.fromOffset(dotSize, dotSize),
-			BackgroundColor3 = (i % 3 == 0) and Color3.fromRGB(255, 70, 82) or Color3.fromRGB(160, 25, 40),
-			BackgroundTransparency = 0.38 + math.random() * 0.38, BorderSizePixel = 0, ZIndex = 0,
-		}, designLayer)
-		if i % 5 == 0 then
-			new("Frame", { Position = UDim2.new(dot.Position.X.Scale, -4, dot.Position.Y.Scale, 0), Size = UDim2.fromOffset(10, 1), BackgroundColor3 = RED, BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 0 }, designLayer)
+ 
+	-- mowing stripes: every other 5% band is a touch lighter
+	for i = 0, 19 do
+		if i % 2 == 1 then
+			new("Frame", {
+				Position = UDim2.fromScale(i / 20, 0),
+				Size = UDim2.fromScale(1 / 20, 1),
+				BackgroundColor3 = Color3.fromRGB(10, 36, 18),
+				BorderSizePixel = 0,
+				ZIndex = 0,
+			}, backdrop)
 		end
 	end
-
-	local orbs = {}
-	for i = 1, 12 do
-		local size = math.random(140, 320)
-		local orb = new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromScale(math.random(), math.random()),
-			Size = UDim2.fromOffset(size, size),
-			BackgroundColor3 = (i % 2 == 0) and RED or DRED,
-			BackgroundTransparency = 0.82 + math.random() * 0.10,
+ 
+	-- end zones in red, with the name running along them
+	for _, side in ipairs({ 0, 1 }) do
+		local zone = new("Frame", {
+			Position = UDim2.fromScale(side == 0 and 0 or 0.92, 0),
+			Size = UDim2.fromScale(0.08, 1),
+			BackgroundColor3 = Color3.fromRGB(86, 10, 20),
+			BackgroundTransparency = 0.25,
 			BorderSizePixel = 0,
 			ZIndex = 0,
 		}, backdrop)
-		corner(orb, size)
-		orbs[i] = orb
+		new("TextLabel", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(420, 70),
+			Rotation = side == 0 and -90 or 90,
+			BackgroundTransparency = 1,
+			Font = FONT_BOLD,
+			Text = "VYSXEN",
+			TextColor3 = Color3.fromRGB(255, 70, 84),
+			TextTransparency = 0.7,
+			TextSize = 56,
+			ZIndex = 0,
+		}, zone)
+	end
+ 
+	-- yard lines every 5 yards (goal lines are thicker), numbers every 10, hash marks every yard
+	local function yardX(yard) return 0.08 + 0.84 * yard / 100 end
+	for yard = 0, 100, 5 do
+		local goal = (yard == 0 or yard == 100)
+		new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(yardX(yard), 0, 0, 0),
+			Size = UDim2.new(0, goal and 4 or 2, 1, 0),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = goal and 0.35 or ((yard % 10 == 0) and 0.72 or 0.86),
+			BorderSizePixel = 0,
+			ZIndex = 0,
+		}, backdrop)
+	end
+	for yard = 10, 90, 10 do
+		local n = yard <= 50 and yard or 100 - yard
+		for _, y in ipairs({ 0.17, 0.83 }) do
+			new("TextLabel", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(yardX(yard), y),
+				Size = UDim2.fromOffset(120, 50),
+				Rotation = (y > 0.5) and 180 or 0,
+				BackgroundTransparency = 1,
+				Font = FONT_BOLD,
+				Text = tostring(n),
+				TextColor3 = Color3.fromRGB(255, 255, 255),
+				TextTransparency = 0.82,
+				TextSize = 40,
+				ZIndex = 0,
+			}, backdrop)
+		end
+	end
+	for yard = 1, 99 do
+		if yard % 5 ~= 0 then
+			for _, y in ipairs({ 0.42, 0.58 }) do
+				new("Frame", {
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(yardX(yard), 0, y, 0),
+					Size = UDim2.fromOffset(1, 9),
+					BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+					BackgroundTransparency = 0.88,
+					BorderSizePixel = 0,
+					ZIndex = 0,
+				}, backdrop)
+			end
+		end
+	end
+	for _, y in ipairs({ 0.03, 0.97 }) do -- sidelines
+		new("Frame", {
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromScale(0.08, y),
+			Size = UDim2.new(0.84, 0, 0, 4),
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 0.5,
+			BorderSizePixel = 0,
+			ZIndex = 0,
+		}, backdrop)
+	end
+ 
+	-- stadium lights glowing in the corners (stacked soft circles)
+	for _, pos in ipairs({ { 0.08, 0.06 }, { 0.92, 0.06 }, { 0.08, 0.94 }, { 0.92, 0.94 } }) do
+		for i, d in ipairs({ 720, 470, 260 }) do
+			local c = new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(pos[1], pos[2]),
+				Size = UDim2.fromOffset(d, d),
+				BackgroundColor3 = Color3.fromRGB(255, 240, 210),
+				BackgroundTransparency = 0.93 + i * 0.015,
+				BorderSizePixel = 0,
+				ZIndex = 0,
+			}, backdrop)
+			new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, c)
+		end
+	end
+ 
+	-- dark vignette around the edges so the loader window stands out
+	local function vignette(anchor, pos, size, rot)
+		local v = new("Frame", {
+			AnchorPoint = anchor, Position = pos, Size = size,
+			BackgroundColor3 = Color3.new(0, 0, 0), BorderSizePixel = 0, ZIndex = 0,
+		}, backdrop)
+		new("UIGradient", {
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.15), NumberSequenceKeypoint.new(1, 1) }),
+			Rotation = rot,
+		}, v)
+	end
+	vignette(Vector2.new(0, 0), UDim2.fromScale(0, 0), UDim2.fromScale(0.3, 1), 0)
+	vignette(Vector2.new(1, 0), UDim2.fromScale(1, 0), UDim2.fromScale(0.3, 1), 180)
+	vignette(Vector2.new(0, 0), UDim2.fromScale(0, 0), UDim2.fromScale(1, 0.3), 90)
+	vignette(Vector2.new(0, 1), UDim2.fromScale(0, 1), UDim2.fromScale(1, 0.3), 270)
+ 
+	-- footballs slowly drifting and spinning across the field
+	local balls = {}
+	for i = 1, 7 do
+		balls[i] = drawFootball(backdrop, UDim2.fromScale(math.random(), math.random()), math.random(52, 96), math.random(0, 360), 0.2)
 	end
 	task.spawn(function()
 		while keyGui.Parent do
-			for _, orb in ipairs(orbs) do
-				tween(orb, { Position = UDim2.fromScale(math.random(), math.random()) },
-					8 + math.random() * 3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			for _, b in ipairs(balls) do
+				tween(b, {
+					Position = UDim2.fromScale(math.random(), math.random()),
+					Rotation = b.Rotation + math.random(-120, 120),
+				}, 9 + math.random() * 3, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
 			end
-			task.wait(8)
+			task.wait(9)
 		end
 	end)
-
+ 
 	-- red glow behind the window
 	new("ImageLabel", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(450, 420),
+		Size = UDim2.fromOffset(450, 300 + rowsH + 60),
 		BackgroundTransparency = 1,
 		Image = "rbxassetid://6014261993",
 		ImageColor3 = RED,
@@ -424,12 +526,12 @@ do
 		SliceCenter = Rect.new(49, 49, 450, 450),
 		ZIndex = 0,
 	}, keyGui)
-
+ 
 	-- the loader window
 	local win = new("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(380, 340),
+		Size = UDim2.fromOffset(380, 290 + rowsH),
 		BackgroundColor3 = Color3.fromRGB(8, 2, 3),
 		BorderSizePixel = 0,
 	}, keyGui)
@@ -453,17 +555,7 @@ do
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	}, win)
-
-	do
-		local rot = 0
-		local conn
-		conn = RunService.RenderStepped:Connect(function(dt)
-			if not keyGui.Parent then conn:Disconnect() return end
-			rot = (rot + dt * 40) % 360
-			bgGrad.Rotation = rot
-		end)
-	end
-
+ 
 	-- close (top left) and gear (top right)
 	local keyClose = new("TextButton", {
 		Position = UDim2.fromOffset(10, 10),
@@ -478,7 +570,7 @@ do
 	}, win)
 	keyClose.MouseEnter:Connect(function() tween(keyClose, { TextColor3 = RED }) end)
 	keyClose.MouseLeave:Connect(function() tween(keyClose, { TextColor3 = DIM }) end)
-
+ 
 	local gear = new("TextButton", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -10, 0, 8),
@@ -491,58 +583,109 @@ do
 		TextSize = 22,
 		ZIndex = 3,
 	}, win)
-
+ 
 	makeEye(win, RED, UDim2.new(0.5, 0, 0, 26), Vector2.new(0.5, 0))
-
-	-- game table (just one game: FF3)
+ 
+	-- game table: click a row to load that game (once the key is accepted)
 	local tbl = new("Frame", {
 		Position = UDim2.fromOffset(16, 108),
-		Size = UDim2.new(1, -32, 0, 46),
+		Size = UDim2.new(1, -32, 0, rowsH),
 		BackgroundColor3 = PANEL,
 		BorderSizePixel = 0,
 	}, win)
 	stroke(tbl, DRED, 0, 1)
-
-	local function column(x, w, text, color, size, bold)
-		return new("TextLabel", {
-			Position = UDim2.fromOffset(x, 0),
-			Size = UDim2.fromOffset(w, 46),
-			BackgroundTransparency = 1,
-			Font = bold and FONT_BOLD or FONT_MED,
-			Text = text,
-			TextColor3 = color,
-			TextSize = size,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, tbl)
-	end
-	-- columns: icon 44 | name 114 | status 70 | subscription 120  (= 348)
-	local iconBox = new("Frame", {
-		Position = UDim2.fromOffset(6, 8),
-		Size = UDim2.fromOffset(32, 30),
-		BackgroundColor3 = Color3.fromRGB(10, 2, 3),
+ 
+	-- highlight that sits on the selected row
+	local pick = new("Frame", {
+		Size = UDim2.new(1, 0, 0, ROW_H),
+		BackgroundColor3 = RED,
+		BackgroundTransparency = 0.88,
 		BorderSizePixel = 0,
+		ZIndex = 1,
 	}, tbl)
-	stroke(iconBox, RED, 0.2, 1)
-	new("TextLabel", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Font = FONT_BOLD,
-		Text = GAME_SHORT,
-		TextColor3 = RED,
-		TextSize = 13,
-	}, iconBox)
-	column(44, 114, GAME_NAME, theme.text, 12, true)
-	local statusLbl = column(158, 70, "Inactive", RED, 12, true)
-	local subLbl = column(228, 120, "No Subscription", RED, 11, true)
+	stroke(pick, RED, 0.2, 1)
+ 
+	-- column lines (icon 44 | name 114 | status 70 | subscription 120 = 348) and row lines
 	for _, x in ipairs({ 44, 158, 228 }) do
 		new("Frame", {
 			Position = UDim2.fromOffset(x, 0),
 			Size = UDim2.new(0, 1, 1, 0),
 			BackgroundColor3 = DRED,
 			BorderSizePixel = 0,
+			ZIndex = 2,
 		}, tbl)
 	end
-
+	for i = 1, #GAMES - 1 do
+		new("Frame", {
+			Position = UDim2.fromOffset(0, ROW_H * i),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = DRED,
+			BorderSizePixel = 0,
+			ZIndex = 2,
+		}, tbl)
+	end
+ 
+	local rows = {} -- [i] = { status = label, sub = label }
+	local selected = 1
+	local verifiedInfo = nil
+	local checking = false
+	local launching = false
+ 
+	local function rowLabel(parent, x, w, text, color, size)
+		return new("TextLabel", {
+			Position = UDim2.fromOffset(x, 0),
+			Size = UDim2.fromOffset(w, ROW_H),
+			BackgroundTransparency = 1,
+			Font = FONT_BOLD,
+			Text = text,
+			TextColor3 = color,
+			TextSize = size,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, parent)
+	end
+ 
+	-- these are filled in below (they call each other)
+	local selectRow, launchGame
+ 
+	for i, g in ipairs(GAMES) do
+		local rowBtn = new("TextButton", {
+			Position = UDim2.fromOffset(0, ROW_H * (i - 1)),
+			Size = UDim2.new(1, 0, 0, ROW_H),
+			BackgroundColor3 = RED,
+			BackgroundTransparency = 1,
+			AutoButtonColor = false,
+			Text = "",
+			ZIndex = 3,
+		}, tbl)
+ 
+		local iconBox = new("Frame", {
+			Position = UDim2.fromOffset(6, 8),
+			Size = UDim2.fromOffset(32, 30),
+			BackgroundColor3 = Color3.fromRGB(10, 2, 3),
+			BorderSizePixel = 0,
+		}, rowBtn)
+		stroke(iconBox, RED, 0.2, 1)
+		new("TextLabel", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Font = FONT_BOLD,
+			Text = g.short,
+			TextColor3 = RED,
+			TextSize = 13,
+		}, iconBox)
+		rowLabel(rowBtn, 44, 114, g.name, theme.text, 12)
+		local statusLbl = rowLabel(rowBtn, 158, 70, "Inactive", RED, 12)
+		local subLbl = rowLabel(rowBtn, 228, 120, "No Subscription", RED, 11)
+		rows[i] = { status = statusLbl, sub = subLbl }
+ 
+		rowBtn.MouseEnter:Connect(function() tween(rowBtn, { BackgroundTransparency = 0.93 }, 0.1) end)
+		rowBtn.MouseLeave:Connect(function() tween(rowBtn, { BackgroundTransparency = 1 }, 0.1) end)
+		rowBtn.MouseButton1Click:Connect(function()
+			selectRow(i)
+			launchGame(i) -- loads right away if the key was accepted, otherwise asks for it
+		end)
+	end
+ 
 	-- "UI: Standard | Executor: ..." line
 	local execName = "Unknown"
 	if typeof(identifyexecutor) == "function" then
@@ -550,7 +693,7 @@ do
 		if ok and n then execName = tostring(n) end
 	end
 	new("TextLabel", {
-		Position = UDim2.fromOffset(0, 162),
+		Position = UDim2.fromOffset(0, 108 + rowsH + 8),
 		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Font = FONT_MED,
@@ -559,10 +702,10 @@ do
 		TextColor3 = DIM,
 		TextSize = 11,
 	}, win)
-
+ 
 	-- key box
 	local boxFrame = new("Frame", {
-		Position = UDim2.fromOffset(16, 188),
+		Position = UDim2.fromOffset(16, 108 + rowsH + 34),
 		Size = UDim2.new(1, -32, 0, 34),
 		BackgroundColor3 = PANEL,
 		BorderSizePixel = 0,
@@ -580,9 +723,9 @@ do
 		TextColor3 = theme.text,
 		TextSize = 13,
 	}, boxFrame)
-
+ 
 	local status = new("TextLabel", {
-		Position = UDim2.fromOffset(0, 226),
+		Position = UDim2.fromOffset(0, 108 + rowsH + 72),
 		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Font = FONT_MED,
@@ -594,10 +737,10 @@ do
 		status.Text = text
 		status.TextColor3 = color or DIM
 	end
-
-	-- the big button: "Verify Key", then "Load Football Fusion 3"
+ 
+	-- the big button: "Verify Key", then "Load <selected game>"
 	local btn = new("TextButton", {
-		Position = UDim2.fromOffset(16, 250),
+		Position = UDim2.fromOffset(16, 108 + rowsH + 96),
 		Size = UDim2.new(1, -32, 0, 46),
 		BackgroundColor3 = Color3.fromRGB(60, 9, 14),
 		AutoButtonColor = false,
@@ -608,18 +751,18 @@ do
 	}, win)
 	corner(btn, 3)
 	stroke(btn, DRED, 0, 1)
-
+ 
 	-- footer line
 	new("TextLabel", {
 		Position = UDim2.new(0, 0, 1, -30),
 		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Font = FONT,
-		Text = "Version 0.0.1 BETA",
+		Text = "Version 0.0.2 GREY",
 		TextColor3 = DIM,
 		TextSize = 10,
 	}, win)
-
+ 
 	-- gear panel (remember key + copy key link)
 	local remember = true
 	local panel = new("Frame", {
@@ -632,7 +775,7 @@ do
 		ZIndex = 6,
 	}, win)
 	stroke(panel, RED, 0, 1)
-
+ 
 	local check = new("TextButton", {
 		Position = UDim2.fromOffset(10, 10),
 		Size = UDim2.fromOffset(16, 16),
@@ -666,7 +809,7 @@ do
 		checkTick.Visible = remember
 		check.BackgroundColor3 = remember and RED or Color3.fromRGB(10, 2, 3)
 	end)
-
+ 
 	local getKey = new("TextButton", {
 		Position = UDim2.fromOffset(10, 38),
 		Size = UDim2.fromOffset(156, 28),
@@ -690,7 +833,7 @@ do
 		panel.Visible = false
 	end)
 	gear.MouseButton1Click:Connect(function() panel.Visible = not panel.Visible end)
-
+ 
 	-- saved key (only works if your executor has file functions)
 	local function saveKey(text)
 		if not canFile then return end
@@ -708,106 +851,146 @@ do
 		end)
 		if ok and saved and saved ~= "" then box.Text = saved end
 	end
-
-	-- table row + button follow the key's state
-	local verifiedInfo = nil
-	local checking = false
-
-	local function setRow(info)
-		if info and not info.expired then
-			statusLbl.Text, statusLbl.TextColor3 = "Active", GREEN
-			subLbl.Text, subLbl.TextColor3 = "Expiry: " .. info.label, GREEN
-		elseif info and info.expired then
-			statusLbl.Text, statusLbl.TextColor3 = "Inactive", RED
-			subLbl.Text, subLbl.TextColor3 = "Expired: " .. info.label, RED
-		else
-			statusLbl.Text, statusLbl.TextColor3 = "Inactive", RED
-			subLbl.Text, subLbl.TextColor3 = "No Subscription", RED
+ 
+	-- table rows + button follow the key's state
+	local function setRows(info)
+		for _, r in ipairs(rows) do
+			if info and not info.expired then
+				r.status.Text, r.status.TextColor3 = "Active", GREEN
+				r.sub.Text, r.sub.TextColor3 = "Expiry: " .. info.label, GREEN
+			elseif info and info.expired then
+				r.status.Text, r.status.TextColor3 = "Inactive", RED
+				r.sub.Text, r.sub.TextColor3 = "Expired: " .. info.label, RED
+			else
+				r.status.Text, r.status.TextColor3 = "Inactive", RED
+				r.sub.Text, r.sub.TextColor3 = "No Subscription", RED
+			end
 		end
 	end
 	local function setButton(ready)
-		btn.Text = ready and ("Load " .. GAME_NAME) or "Verify Key"
+		btn.Text = ready and ("Load " .. GAMES[selected].name) or "Verify Key"
 		tween(btn, { BackgroundColor3 = ready and Color3.fromRGB(150, 18, 28) or Color3.fromRGB(60, 9, 14) }, 0.15)
 		btn.TextColor3 = ready and theme.text or Color3.fromRGB(200, 190, 190)
 	end
-
+ 
+	selectRow = function(i)
+		selected = i
+		tween(pick, { Position = UDim2.fromOffset(0, ROW_H * (i - 1)) }, 0.15)
+		if verifiedInfo then setButton(true) end
+	end
+ 
 	btn.MouseEnter:Connect(function()
 		if not verifiedInfo then tween(btn, { BackgroundColor3 = Color3.fromRGB(86, 12, 20) }, 0.1) end
 	end)
 	btn.MouseLeave:Connect(function()
 		if not verifiedInfo then tween(btn, { BackgroundColor3 = Color3.fromRGB(60, 9, 14) }, 0.1) end
 	end)
-
+ 
+	local function shake()
+		for _, dx in ipairs({ 8, -8, 5, -5, 0 }) do
+			win.Position = UDim2.new(0.5, dx, 0.5, 0)
+			task.wait(0.04)
+		end
+	end
+ 
 	local function verify()
-		if checking or keyVerified then return end
+		if checking or launching or keyVerified then return end
 		checking = true
 		say("Checking your key...", DIM)
 		btn.Text = "Checking..."
 		task.wait(0.5)
-
+ 
 		local info = findKey(box.Text)
-		setRow(info)
+		setRows(info)
 		if info and not info.expired then
 			verifiedInfo = info
 			setButton(true)
-			say("Key accepted. Expires: " .. info.label, GREEN)
+			say("Key accepted. Expires: " .. info.label .. "  -  click a game to load it", GREEN)
 		else
 			verifiedInfo = nil
 			setButton(false)
 			say(info and "That key has expired" or "Invalid key, try again", RED)
-			for _, dx in ipairs({ 8, -8, 5, -5, 0 }) do
-				win.Position = UDim2.new(0.5, dx, 0.5, 0)
-				task.wait(0.04)
-			end
+			shake()
 		end
 		checking = false
 	end
-
-	local function load()
-		if not verifiedInfo or keyVerified then return end
+ 
+	-- runs the picked game's script (or falls through to the built-in hub if that game has no url)
+	launchGame = function(i)
+		local g = GAMES[i]
+		if not verifiedInfo then
+			if not checking then say("Verify your key first to load " .. g.name, DIM) end
+			return
+		end
+		if launching or keyVerified then return end
+		launching = true
+		say("Loading " .. g.name .. "...", GREEN)
+ 
+		local runner = nil
+		if g.url then
+			-- download + compile first, so a bad link is reported here instead of the window just vanishing
+			local ok, result = pcall(function()
+				local src = game:HttpGet(g.url)
+				local fn, compileErr = loadstring(src)
+				assert(fn, compileErr)
+				return fn
+			end)
+			if not ok then
+				warn("[Vysxen] couldn't load " .. g.name .. ": " .. tostring(result))
+				say("Couldn't load " .. g.name .. " (check the link / your executor)", RED)
+				launching = false
+				return
+			end
+			runner = result
+		end
+ 
 		keyExpiry = verifiedInfo.label
 		saveKey(box.Text)
 		keyVerified = true
-		say("Loading...", GREEN)
+		if runner then launchedExternal = true end
 		tween(keyScale, { Scale = 0.92 }, 0.2)
 		task.wait(0.25)
 		keyGui:Destroy()
+		if runner then task.spawn(runner) end
 	end
-
+ 
 	btn.MouseButton1Click:Connect(function()
-		if verifiedInfo then load() else verify() end
+		if verifiedInfo then launchGame(selected) else verify() end
 	end)
 	box.FocusLost:Connect(function(enterPressed)
 		if enterPressed then
-			if verifiedInfo then load() else verify() end
+			if verifiedInfo then launchGame(selected) else verify() end
 		end
 	end)
 	-- editing the key after it was accepted puts everything back to inactive
 	box:GetPropertyChangedSignal("Text"):Connect(function()
 		if verifiedInfo and findKey(box.Text) == nil then
 			verifiedInfo = nil
-			setRow(nil)
+			setRows(nil)
 			setButton(false)
 			say("")
 		end
 	end)
-
+ 
 	keyClose.MouseButton1Click:Connect(function()
 		keyClosed = true
 		keyGui:Destroy()
 	end)
-
+ 
 	tween(keyScale, { Scale = 1 }, 0.3, Enum.EasingStyle.Back)
-
+ 
 	-- a remembered key gets checked straight away so the table shows its date
 	if box.Text ~= "" then task.spawn(verify) end
 end
-
--- hold here until the key is right; closing the key window stops the script
+ 
+-- hold here until a game is picked; closing the key window stops the script
 while not keyVerified and not keyClosed do
 	task.wait()
 end
 if not keyVerified then return end
+-- a game with its own script was started above, so the built-in hub below stays off
+if launchedExternal then return end
+ 
 
 --------------------------------------------------------------------
 -- ROOT
@@ -5338,7 +5521,7 @@ do
 end
 
 --------------------------------------------------------------------
--- VISUALS: WORLD (fullbright, fog, FOV, time of day, zoom)
+-- VISUALS: WORLD (fullbright, fog, grey sky, time of day, zoom)
 --------------------------------------------------------------------
 do
 	local Lighting = game:GetService("Lighting")
@@ -5346,9 +5529,10 @@ do
 
 	local fb   = { enabled = false, saved = nil }
 	local fog  = { enabled = false, saved = nil, atmos = {} }
-	local fov  = { enabled = false, value = 70, original = 70 }
+	local sky  = { enabled = false, savedSkies = nil, greySky = nil, atmos = nil, savedAtmos = nil, savedFogColor = nil }
 	local tod  = { enabled = false, value = 14, original = 14 }
 	local zoom = { enabled = false, value = 128, original = player.CameraMaxZoomDistance }
+	local GREY_SKY = Color3.fromRGB(128, 128, 128)
 
 	local function fbApply()
 		Lighting.Brightness = 2
@@ -5360,6 +5544,70 @@ do
 		Lighting.FogEnd = 1e6
 		for a in pairs(fog.atmos) do
 			if a.Parent then a.Density = 0 end
+		end
+	end
+
+	-- Grey sky: hides the game's skybox + sun / moon / stars, then greys the
+	-- sky out with an Atmosphere and grey fog colour. No asset id needed.
+	local function skyApply()
+		if sky.greySky and sky.greySky.Parent == Lighting then
+			-- already applied; just re-assert the values in case the game reset them
+			Lighting.FogColor = GREY_SKY
+			if sky.atmos and sky.atmos.Parent then
+				sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0.45, GREY_SKY, GREY_SKY
+				sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 2, 0
+			end
+			return
+		end
+		-- save + hide the game's own skybox(es)
+		sky.savedSkies = {}
+		for _, child in ipairs(Lighting:GetChildren()) do
+			if child:IsA("Sky") then
+				table.insert(sky.savedSkies, child)
+				child.Parent = nil
+			end
+		end
+		sky.greySky = Instance.new("Sky")
+		sky.greySky.Name = "VysxenGreySky"
+		sky.greySky.CelestialBodiesShown = false
+		sky.greySky.StarCount = 0
+		sky.greySky.Parent = Lighting
+		-- grey the sky itself: Atmosphere tints the whole sky, FogColor greys the horizon
+		sky.savedFogColor = Lighting.FogColor
+		Lighting.FogColor = GREY_SKY
+		local existing = Lighting:FindFirstChildOfClass("Atmosphere")
+		if existing then
+			sky.savedAtmos = {
+				inst = existing, Density = existing.Density, Color = existing.Color,
+				Decay = existing.Decay, Glare = existing.Glare,
+				Haze = existing.Haze, Offset = existing.Offset,
+			}
+			sky.atmos = existing
+		else
+			sky.atmos = Instance.new("Atmosphere")
+			sky.atmos.Name = "VysxenGreySkyAtmosphere"
+			sky.atmos.Parent = Lighting
+		end
+		sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0.45, GREY_SKY, GREY_SKY
+		sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 2, 0
+	end
+	local function skyRestore()
+		if sky.greySky then sky.greySky:Destroy() sky.greySky = nil end
+		if sky.savedAtmos then
+			local a, d = sky.savedAtmos.inst, sky.savedAtmos
+			if a.Parent then
+				a.Density, a.Color, a.Decay = d.Density, d.Color, d.Decay
+				a.Glare, a.Haze, a.Offset = d.Glare, d.Haze, d.Offset
+			end
+			sky.savedAtmos = nil
+		elseif sky.atmos then
+			sky.atmos:Destroy()
+		end
+		sky.atmos = nil
+		if sky.savedFogColor then Lighting.FogColor = sky.savedFogColor sky.savedFogColor = nil end
+		if sky.savedSkies then
+			for _, child in ipairs(sky.savedSkies) do child.Parent = Lighting end
+			sky.savedSkies = nil
 		end
 	end
 
@@ -5397,30 +5645,24 @@ do
 	end)
 	cardDivider(worldCard, 112)
 
-	-- Field of view
-	addToggle(worldCard, 116, "Custom FOV", "Changes how wide your camera sees", false, function(on)
-		fov.enabled = on
-		if on then
-			fov.original = workspace.CurrentCamera.FieldOfView
-		else
-			workspace.CurrentCamera.FieldOfView = fov.original
-		end
+	-- Grey sky
+	addToggle(worldCard, 116, "Grey Sky", "Makes the sky grey", false, function(on)
+		sky.enabled = on
+		if on then skyApply() else skyRestore() end
 	end)
 	cardDivider(worldCard, 168)
-	addSlider(worldCard, 172, "FOV", 30, 120, 70, "", function(v) fov.value = v end, 1)
-	cardDivider(worldCard, 224)
 
 	-- Time of day
-	addToggle(worldCard, 228, "Custom Time", "Locks the time of day (0 - 24)", false, function(on)
+	addToggle(worldCard, 172, "Custom Time", "Locks the time of day (0 - 24)", false, function(on)
 		tod.enabled = on
 		if on then tod.original = Lighting.ClockTime else Lighting.ClockTime = tod.original end
 	end)
+	cardDivider(worldCard, 224)
+	addSlider(worldCard, 228, "Time Of Day", 0, 24, 14, "", function(v) tod.value = v end, 0.1)
 	cardDivider(worldCard, 280)
-	addSlider(worldCard, 284, "Time Of Day", 0, 24, 14, "", function(v) tod.value = v end, 0.1)
-	cardDivider(worldCard, 336)
 
 	-- Max camera zoom
-	addToggle(worldCard, 340, "Max Zoom", "Lets you zoom the camera out further", false, function(on)
+	addToggle(worldCard, 284, "Max Zoom", "Lets you zoom the camera out further", false, function(on)
 		zoom.enabled = on
 		if on then
 			zoom.original = player.CameraMaxZoomDistance
@@ -5429,23 +5671,19 @@ do
 			player.CameraMaxZoomDistance = zoom.original
 		end
 	end)
-	cardDivider(worldCard, 392)
-	addSlider(worldCard, 396, "Zoom Distance", 12, 1000, 128, "", function(v)
+	cardDivider(worldCard, 336)
+	addSlider(worldCard, 340, "Zoom Distance", 12, 1000, 128, "", function(v)
 		zoom.value = v
 		if zoom.enabled then player.CameraMaxZoomDistance = v end
 	end, 1)
 
 	-- keep the settings applied even if the game resets them
-	local conn
-	conn = RunService.RenderStepped:Connect(function()
-		if not gui.Parent then conn:Disconnect() return end
-		if fov.enabled then workspace.CurrentCamera.FieldOfView = fov.value end
-	end)
 	task.spawn(function()
 		while gui.Parent do
 			task.wait(0.25)
 			if fb.enabled then fbApply() end
 			if fog.enabled then fogApply() end
+			if sky.enabled then skyApply() end
 			if tod.enabled then Lighting.ClockTime = tod.value end
 		end
 	end)
@@ -5457,13 +5695,15 @@ do
 			Lighting.FogEnd, Lighting.FogStart = fog.saved.FogEnd, fog.saved.FogStart
 			for a, d in pairs(fog.atmos) do if a.Parent then a.Density = d end end
 		end
-		if fov.enabled then workspace.CurrentCamera.FieldOfView = fov.original end
+		if sky.enabled then skyRestore() end
 		if tod.enabled then Lighting.ClockTime = tod.original end
 		if zoom.enabled then player.CameraMaxZoomDistance = zoom.original end
 	end)
 end
 
 --------------------------------------------------------------------
+task.delay(1, function() notify("Grey Sky build loaded - v0.0.2") end)
+
 -- VISUALS: GAME FONT + CROSSHAIR BOX
 --------------------------------------------------------------------
 do
@@ -6309,7 +6549,7 @@ new("TextLabel", {
 	BackgroundTransparency = 1,
 	Font = FONT_MED,
 	RichText = true,
-	Text = 'Version: <font color="#FF5A62">0.0.1 BETA</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
+	Text = 'Version: <font color="#FF5A62">0.0.2 GREY</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
 	TextColor3 = theme.muted,
 	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Left,
