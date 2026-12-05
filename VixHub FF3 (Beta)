@@ -268,7 +268,7 @@ local GAMES = {
 	{
 		name = "Football Fusion 3",
 		short = "FF3",
-		url = "https://raw.githubusercontent.com/jjthedragon0602-wq/Vix-Hub-Beta/refs/heads/main/VixHub%20FF3%20(Beta)"
+		url = "https://raw.githubusercontent.com/jjthedragon0602-wq/Vix-Hub-Beta/refs/heads/main/VixHub%20FF3%20(Beta)?v=3"
 	},
 	{
 		name = "Sniper Arena",
@@ -758,7 +758,7 @@ do
 		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Font = FONT,
-		Text = "Version 0.0.2 GREY",
+		Text = "Version 0.0.3 GREY",
 		TextColor3 = DIM,
 		TextSize = 10,
 	}, win)
@@ -5702,7 +5702,7 @@ do
 end
 
 --------------------------------------------------------------------
-task.delay(1, function() notify("Grey Sky build loaded - v0.0.2") end)
+task.delay(1, function() notify("Grey Sky build loaded - v0.0.3") end)
 
 -- VISUALS: GAME FONT + CROSSHAIR BOX
 --------------------------------------------------------------------
@@ -6549,7 +6549,7 @@ new("TextLabel", {
 	BackgroundTransparency = 1,
 	Font = FONT_MED,
 	RichText = true,
-	Text = 'Version: <font color="#FF5A62">0.0.2 GREY</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
+	Text = 'Version: <font color="#FF5A62">0.0.3 GREY</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
 	TextColor3 = theme.muted,
 	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Left,
