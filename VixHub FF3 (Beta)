@@ -758,7 +758,7 @@ do
 		Size = UDim2.new(1, 0, 0, 16),
 		BackgroundTransparency = 1,
 		Font = FONT,
-		Text = "Version 0.0.4 DIRECT",
+		Text = "Version 0.1.4 GREYBALL",
 		TextColor3 = DIM,
 		TextSize = 10,
 	}, win)
@@ -2290,8 +2290,10 @@ local visuals = {
 	noTextures    = false,
 	noBallTexture = false,
 	ballColor     = false,
+	greyBall      = false,
 	r = 139, g = 92, b = 246, -- ball color (starts purple)
 }
+local GREY_BALL = Color3.fromRGB(128, 128, 128)
 
 local radiusColors = {
 	Blue   = Color3.fromRGB(59, 130, 246),
@@ -2790,7 +2792,7 @@ end
 -- applies the texture removal / color to a ball and everything inside it
 local function applyBall(root, color)
 	-- a color only shows if the texture is gone, so color also strips textures
-	local stripTex = visuals.noBallTexture or visuals.ballColor
+	local stripTex = visuals.noBallTexture or visuals.ballColor or visuals.greyBall
 
 	local list = { root }
 	for _, d in ipairs(root:GetDescendants()) do list[#list + 1] = d end
@@ -2801,7 +2803,7 @@ local function applyBall(root, color)
 				save(d, "TextureID")
 				d.TextureID = ""
 			end
-			if visuals.ballColor then
+			if visuals.ballColor or visuals.greyBall then
 				save(d, "Color")
 				save(d, "Material")
 				d.Color = color
@@ -2822,7 +2824,7 @@ local function applyBall(root, color)
 				save(d, "TextureId")
 				d.TextureId = ""
 			end
-			if visuals.ballColor then
+			if visuals.ballColor or visuals.greyBall then
 				save(d, "VertexColor")
 				d.VertexColor = Vector3.new(1, 1, 1)
 			end
@@ -2848,9 +2850,9 @@ ballLoopConn = RunService.RenderStepped:Connect(function()
 		ballLoopConn:Disconnect()
 		return
 	end
-	if not (visuals.noBallTexture or visuals.ballColor) then return end
+	if not (visuals.noBallTexture or visuals.ballColor or visuals.greyBall) then return end
 
-	local color = Color3.fromRGB(visuals.r, visuals.g, visuals.b)
+	local color = visuals.greyBall and GREY_BALL or Color3.fromRGB(visuals.r, visuals.g, visuals.b)
 	for root in pairs(ballRoots) do
 		if root:IsDescendantOf(workspace) then
 			applyBall(root, color)
@@ -2866,6 +2868,7 @@ gui.Destroying:Connect(function()
 	setNoTextures(false)
 	visuals.noBallTexture = false
 	visuals.ballColor = false
+	visuals.greyBall = false
 	restoreBalls()
 end)
 
@@ -5341,6 +5344,13 @@ cardDivider(visualsCard, 168)
 addSlider(visualsCard, 180, "Red", 0, 255, 139, "", function(v) visuals.r = v end, 1)
 addSlider(visualsCard, 232, "Green", 0, 255, 92, "", function(v) visuals.g = v end, 1)
 addSlider(visualsCard, 284, "Blue", 0, 255, 246, "", function(v) visuals.b = v end, 1)
+cardDivider(visualsCard, 336)
+
+addToggle(visualsCard, 340, "Grey Ball", "Makes the football solid grey (128, 128, 128)", false, function(on)
+	visuals.greyBall = on
+	if not on then restoreBalls() end
+end)
+cardDivider(visualsCard, 392)
 
 -- Remove Stadium
 do
@@ -5446,14 +5456,14 @@ do
 
 	cardDivider(visualsCard, 336)
 
-	addToggle(visualsCard, 340, "Remove Stadium", "Hides the stands and crowd around the field", false, function(on)
+	addToggle(visualsCard, 392, "Remove Stadium", "Hides the stands and crowd around the field", false, function(on)
 		stadium.enabled = on
 		if on then apply() else restore(); setStatus("") end
 	end)
-	cardDivider(visualsCard, 396)
+	cardDivider(visualsCard, 448)
 
 	new("TextLabel", {
-		Position = UDim2.new(CTRL_W, 6, 0, Y(404)),
+		Position = UDim2.new(CTRL_W, 6, 0, Y(456)),
 		Size = UDim2.new(1 - CTRL_W, -12, 0, 22),
 		BackgroundTransparency = 1,
 		Font = FONT,
@@ -5464,7 +5474,7 @@ do
 	}, visualsCard)
 
 	local boxFrame = new("Frame", {
-		Position = UDim2.fromOffset(8, Y(404)),
+		Position = UDim2.fromOffset(8, Y(456)),
 		Size = UDim2.new(CTRL_W, -8, 0, 22),
 		BackgroundColor3 = theme.text,
 		BackgroundTransparency = 0.92,
@@ -5488,7 +5498,7 @@ do
 	}, boxFrame)
 
 	status = new("TextLabel", {
-		Position = UDim2.fromOffset(8, Y(404) + 26),
+		Position = UDim2.fromOffset(8, Y(456) + 26),
 		Size = UDim2.new(1, -16, 0, 28),
 		BackgroundTransparency = 1,
 		Font = FONT,
@@ -5500,7 +5510,7 @@ do
 		TextYAlignment = Enum.TextYAlignment.Top,
 	}, visualsCard)
 
-	grow(visualsCard, Y(404) + 56)
+	grow(visualsCard, Y(456) + 56)
 
 	nameBox.FocusLost:Connect(function()
 		stadium.name = nameBox.Text:match("^%s*(.-)%s*$")
@@ -5529,10 +5539,22 @@ do
 
 	local fb   = { enabled = false, saved = nil }
 	local fog  = { enabled = false, saved = nil, atmos = {} }
-	local sky  = { enabled = false, savedSkies = nil, greySky = nil, atmos = nil, savedAtmos = nil, savedFogColor = nil }
+	local sky  = { enabled = false, savedSkies = nil, atmos = nil, savedAtmos = nil, savedFogColor = nil, savedShift = nil, greySky = nil, greyImage = nil }
 	local tod  = { enabled = false, value = 14, original = 14 }
 	local zoom = { enabled = false, value = 128, original = player.CameraMaxZoomDistance }
 	local GREY_SKY = Color3.fromRGB(128, 128, 128)
+	-- Grey skybox image: the script downloads a solid grey PNG by itself,
+	-- no upload, no file for you to add anywhere. It tries these public
+	-- grey image URLs, saves the first one that works, then uses it as
+	-- the skybox on all 6 faces. Paste your own decal id in GREY_SKY_IMAGE
+	-- only if you ever want to override it.
+	local GREY_SKY_IMAGE = ""
+	local GREY_SKY_URLS = {
+		"https://placehold.co/512x512/808080/808080.png",
+		"https://via.placeholder.com/512/808080/808080.png",
+		"https://dummyimage.com/512x512/808080/808080.png",
+		"https://placehold.co/512/808080.png",
+	}
 
 	local function fbApply()
 		Lighting.Brightness = 2
@@ -5543,56 +5565,105 @@ do
 	local function fogApply()
 		Lighting.FogEnd = 1e6
 		for a in pairs(fog.atmos) do
-			if a.Parent then a.Density = 0 end
+			if a.Parent and a ~= sky.atmos then a.Density = 0 end
 		end
 	end
 
-	-- Grey sky: hides the game's skybox + sun / moon / stars, then greys the
-	-- sky out with an Atmosphere and grey fog colour. No asset id needed.
-	local function skyApply()
-		if sky.greySky and sky.greySky.Parent == Lighting then
-			-- already applied; just re-assert the values in case the game reset them
-			Lighting.FogColor = GREY_SKY
-			if sky.atmos and sky.atmos.Parent then
-				sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0.45, GREY_SKY, GREY_SKY
-				sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 2, 0
-			end
-			return
+	-- resolves the grey skybox image once, then reuses it.
+	-- downloads it by itself - you don't have to add any file anywhere.
+	local function getGreySkyImage()
+		if sky.greyImage then return sky.greyImage end
+		if GREY_SKY_IMAGE ~= "" then sky.greyImage = GREY_SKY_IMAGE return sky.greyImage end
+		if typeof(getcustomasset) == "function" and typeof(writefile) == "function" then
+			local ok, img = pcall(function()
+				if typeof(isfile) == "function" and isfile("VysxenHub/grey-sky-v13.png") then
+					return getcustomasset("VysxenHub/grey-sky-v13.png")
+				end
+				for _, url in ipairs(GREY_SKY_URLS) do
+					local good, data = pcall(function() return game:HttpGet(url) end)
+					if good and data then task.spawn(function() notify("Grey Sky: got " .. #data .. " bytes") end) end
+					if good and data and #data > 100 and data:sub(1, 4) == "\137PNG" then
+						if typeof(makefolder) == "function" and typeof(isfolder) == "function" and not isfolder("VysxenHub") then makefolder("VysxenHub") end
+						writefile("VysxenHub/grey-sky-v13.png", data)
+						return getcustomasset("VysxenHub/grey-sky-v13.png")
+					end
+				end
+				return nil
+			end)
+			if ok and img then task.spawn(function() notify("Grey Sky: image ready") end) sky.greyImage = img return img end
+			task.spawn(function() notify("Grey Sky: download failed, using tint fallback") end)
 		end
-		-- save + hide the game's own skybox(es)
-		sky.savedSkies = {}
+		return nil
+	end
+
+
+	-- Grey sky: hide the game's skybox, Atmosphere fogs the SKY only
+	-- (Offset 1 = fog starts up high, field stays clear). No image needed.
+	-- grey Atmosphere do the greying. A new Sky with default textures
+	-- would just put the blue sky back, which is why the old version
+	-- (Atmosphere 0.45) barely changed anything.
+	local function skyApply()
+		-- hide ANY sky in Lighting, including ones the game re-adds
 		for _, child in ipairs(Lighting:GetChildren()) do
-			if child:IsA("Sky") then
-				table.insert(sky.savedSkies, child)
+			if child:IsA("Sky") and child ~= sky.greySky then
+				if not sky.savedSkies then sky.savedSkies = {} end
+				local already = false
+				for _, saved in ipairs(sky.savedSkies) do if saved == child then already = true break end end
+				if not already then table.insert(sky.savedSkies, child) end
 				child.Parent = nil
 			end
 		end
-		sky.greySky = Instance.new("Sky")
-		sky.greySky.Name = "VysxenGreySky"
-		sky.greySky.CelestialBodiesShown = false
-		sky.greySky.StarCount = 0
-		sky.greySky.Parent = Lighting
-		-- grey the sky itself: Atmosphere tints the whole sky, FogColor greys the horizon
-		sky.savedFogColor = Lighting.FogColor
+		-- put a grey skybox in: this is the part that actually makes it grey.
+		-- without this, the blue skybox texture stays, no matter the Atmosphere.
+		local img = getGreySkyImage()
+		if img then
+			if not sky.greySky then
+				sky.greySky = Instance.new("Sky")
+				sky.greySky.Name = "VysxenGreySky"
+				sky.greySky.CelestialBodiesShown = false
+				sky.greySky.StarCount = 0
+				sky.greySky.SkyboxBk, sky.greySky.SkyboxDn, sky.greySky.SkyboxFt = img, img, img
+				sky.greySky.SkyboxLf, sky.greySky.SkyboxRt, sky.greySky.SkyboxUp = img, img, img
+				sky.greySky.Parent = Lighting
+			elseif not sky.greySky.Parent then
+				sky.greySky.Parent = Lighting
+			end
+		end
+		if sky.savedFogColor == nil then sky.savedFogColor = Lighting.FogColor end
+		if sky.savedShift == nil then
+			sky.savedShift = { Top = Lighting.ColorShift_Top, Bottom = Lighting.ColorShift_Bottom }
+		end
 		Lighting.FogColor = GREY_SKY
+		Lighting.ColorShift_Top, Lighting.ColorShift_Bottom = GREY_SKY, GREY_SKY
 		local existing = Lighting:FindFirstChildOfClass("Atmosphere")
 		if existing then
-			sky.savedAtmos = {
-				inst = existing, Density = existing.Density, Color = existing.Color,
-				Decay = existing.Decay, Glare = existing.Glare,
-				Haze = existing.Haze, Offset = existing.Offset,
-			}
+			if not sky.savedAtmos then
+				sky.savedAtmos = {
+					inst = existing, Density = existing.Density, Color = existing.Color,
+					Decay = existing.Decay, Glare = existing.Glare,
+					Haze = existing.Haze, Offset = existing.Offset,
+				}
+			end
 			sky.atmos = existing
 		else
-			sky.atmos = Instance.new("Atmosphere")
-			sky.atmos.Name = "VysxenGreySkyAtmosphere"
-			sky.atmos.Parent = Lighting
+			if not sky.atmos then
+				sky.atmos = Instance.new("Atmosphere")
+				sky.atmos.Name = "VysxenGreySkyAtmosphere"
+				sky.atmos.Parent = Lighting
+			end
 		end
-		sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0.45, GREY_SKY, GREY_SKY
-		sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 2, 0
+		-- max density + max haze: this is what actually hides the blue skybox
+		if img then
+			sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0, GREY_SKY, GREY_SKY
+			sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 0, 0
+		else
+			sky.atmos.Density, sky.atmos.Color, sky.atmos.Decay = 0.7, GREY_SKY, GREY_SKY
+			sky.atmos.Glare, sky.atmos.Haze, sky.atmos.Offset = 0, 3, 1
+		end
 	end
 	local function skyRestore()
-		if sky.greySky then sky.greySky:Destroy() sky.greySky = nil end
+		if sky.greySky then sky.greySky.Parent = nil end -- keep it cached, don't destroy it
+		if sky.atmos and not sky.savedAtmos then sky.atmos:Destroy() end
 		if sky.savedAtmos then
 			local a, d = sky.savedAtmos.inst, sky.savedAtmos
 			if a.Parent then
@@ -5600,11 +5671,10 @@ do
 				a.Glare, a.Haze, a.Offset = d.Glare, d.Haze, d.Offset
 			end
 			sky.savedAtmos = nil
-		elseif sky.atmos then
-			sky.atmos:Destroy()
 		end
 		sky.atmos = nil
 		if sky.savedFogColor then Lighting.FogColor = sky.savedFogColor sky.savedFogColor = nil end
+		if sky.savedShift then Lighting.ColorShift_Top, Lighting.ColorShift_Bottom = sky.savedShift.Top, sky.savedShift.Bottom sky.savedShift = nil end
 		if sky.savedSkies then
 			for _, child in ipairs(sky.savedSkies) do child.Parent = Lighting end
 			sky.savedSkies = nil
@@ -5677,6 +5747,21 @@ do
 		if zoom.enabled then player.CameraMaxZoomDistance = v end
 	end, 1)
 
+	-- preload the grey image in the background while you're in the hub,
+	-- so turning Grey Sky on is instant - no download wait on first click.
+	task.spawn(function()
+		local img = getGreySkyImage()
+		if img and not sky.greySky then
+			sky.greySky = Instance.new("Sky")
+			sky.greySky.Name = "VysxenGreySky"
+			sky.greySky.CelestialBodiesShown = false
+			sky.greySky.StarCount = 0
+			sky.greySky.SkyboxBk, sky.greySky.SkyboxDn, sky.greySky.SkyboxFt = img, img, img
+			sky.greySky.SkyboxLf, sky.greySky.SkyboxRt, sky.greySky.SkyboxUp = img, img, img
+			-- Parent = nil for now, toggle on just parents it in instantly
+		end
+	end)
+
 	-- keep the settings applied even if the game resets them
 	task.spawn(function()
 		while gui.Parent do
@@ -5702,7 +5787,7 @@ do
 end
 
 --------------------------------------------------------------------
-task.delay(1, function() notify("Grey Sky build loaded - v0.0.4") end)
+task.delay(1, function() notify("Grey Sky build loaded - v0.1.4") end)
 
 -- VISUALS: GAME FONT + CROSSHAIR BOX
 --------------------------------------------------------------------
@@ -6549,7 +6634,7 @@ new("TextLabel", {
 	BackgroundTransparency = 1,
 	Font = FONT_MED,
 	RichText = true,
-	Text = 'Version: <font color="#FF5A62">0.0.4 DIRECT</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
+	Text = 'Version: <font color="#FF5A62">0.1.4 GREYBALL</font>      Expiry: <font color="#FF5A62">' .. keyExpiry .. '</font>',
 	TextColor3 = theme.muted,
 	TextSize = 11,
 	TextXAlignment = Enum.TextXAlignment.Left,
